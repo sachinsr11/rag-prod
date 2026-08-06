@@ -12,16 +12,19 @@ whose behavior can be understood, tested, measured, and extended over time.
 
 Research papers are dense, long-form documents. Answering questions across them
 requires more than keyword search and more discipline than an unconstrained chat
-interface. This project treats RAG as a serious backend workload:
+interface. This project treats RAG as a serious backend workload: modular,
+testable, measurable, and grounded in source passages.
 
-- ingest research papers from PDF files
-- split extracted text into source-aware chunks
-- make chunks searchable
-- retrieve passages relevant to a question
-- generate grounded answers
-- attach citations that point back to source passages
-- evaluate retrieval and answer quality
-- observe system behavior through monitoring
+## Project Docs
+
+Start with these files before making design or implementation changes:
+
+- [docs/VISION.md](docs/VISION.md): why the project exists and what success
+  looks like
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the system is organized and
+  where module boundaries live
+- [AGENTS.md](AGENTS.md): development workflow, implementation rules, and coding
+  expectations
 
 ## Architecture
 
@@ -35,21 +38,9 @@ Query path:    Question -> Retrieval -> Generation -> Answer + Citations
 Evaluation and monitoring are supporting responsibilities. They measure quality
 and observe behavior, but they are not stages in either path.
 
-The core modules are:
-
-| Module | Responsibility |
-| --- | --- |
-| Ingestion | Turn raw PDF papers into clean, well-formed documents or chunks. |
-| Indexing | Divide documents into chunks and compute their searchable form. |
-| Storage | Persist indexed chunks and their source references. |
-| Retrieval | Select chunks most relevant to a natural-language question. |
-| Generation | Compose grounded answers with citations from retrieved chunks. |
-| Evaluation | Measure retrieval and answer quality. |
-| Monitoring | Capture operational information about system behavior. |
-
-See [docs/VISION.md](docs/VISION.md) and
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the source-of-truth project
-direction.
+Core modules are Ingestion, Indexing, Storage, Retrieval, Generation,
+Evaluation, and Monitoring. Their responsibilities are defined in the
+architecture document.
 
 ## Current Status
 
@@ -59,12 +50,11 @@ first concrete module and currently supports:
 - reading PDF bytes with `pypdf`
 - extracting text page by page
 - normalizing whitespace and control characters
-- chunking text into page-aware document chunks
+- chunking extracted text into well-formed, page-aware document chunks
 - assigning deterministic document and chunk identifiers
 - validating ingestion output
 
-Other architectural modules are intentionally not assumed until their designs and
-technology choices are made.
+Other architectural modules are intentionally not assumed yet.
 
 ## Repository Layout
 
@@ -119,18 +109,11 @@ Each chunk includes:
 
 ## Development Principles
 
-Project changes should follow the philosophy in `AGENTS.md`:
-
-- keep modules focused on one responsibility
-- prefer simple, explicit APIs
-- avoid premature abstractions
-- preserve deterministic behavior where possible
-- test each completed module before moving to the next
-- avoid technology assumptions until a module actually needs them
+Project changes should follow [AGENTS.md](AGENTS.md). In short: keep modules
+focused, prefer simple explicit APIs, avoid premature abstractions, and test each
+completed module before moving to the next.
 
 ## Scope
 
 Version 1 is focused on the minimal path from research papers to cited answers.
-Features such as OCR, scanned-document extraction, table extraction,
-authentication, user management, a user interface, distributed deployment, and
-multi-modal RAG are intentionally out of scope for the first version.
+For detailed scope and non-goals, see [docs/VISION.md](docs/VISION.md).
