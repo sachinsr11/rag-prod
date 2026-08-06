@@ -1,21 +1,34 @@
-# AGENTS.md
+# Before You Start
 
-This repository follows a plan-first workflow.
+Read these documents first:
 
-## Project Documents
+1. `docs/VISION.md`
+2. `docs/ARCHITECTURE.md`
 
-Before implementing new functionality, consult:
+These are the source of truth.
 
-- `docs/VISION.md` — project goals and scope.
-- `docs/ARCHITECTURE.md` — system responsibilities and module boundaries.
+- `VISION.md` explains **why** the project exists.
+- `ARCHITECTURE.md` explains **how the system is organized**.
 
-Treat these documents as the source of truth.
+Do not implement features that contradict either document unless explicitly instructed.
 
-Do not introduce changes that conflict with them unless explicitly requested.
+---
 
-## Development Workflow
+# Project Philosophy
 
-For every module:
+This is a backend-first showcase project demonstrating production-inspired RAG engineering.
+
+The goal is **clean engineering**, not the largest feature set.
+
+When several solutions are possible, choose the simplest one that satisfies the current requirements.
+
+Avoid solving problems that do not exist yet.
+
+---
+
+# Development Workflow
+
+Every module follows the same workflow:
 
 1. Design
 2. Review
@@ -23,34 +36,86 @@ For every module:
 4. Test
 5. Commit
 
-Do not skip directly to implementation for major features.
+During planning:
+- Challenge assumptions.
+- Suggest improvements.
+- Identify unnecessary complexity.
 
-## Architecture Rules
+During implementation:
+- Follow the approved design.
+- Do not redesign the module unless requested.
 
-- Respect the responsibilities defined in `docs/ARCHITECTURE.md`.
-- Do not introduce technologies into architectural discussions.
+---
+
+# Architecture Rules
+
+Respect the module responsibilities defined in `docs/ARCHITECTURE.md`.
+
+Current modules:
+
+- Ingestion
+- Indexing
+- Storage
+- Retrieval
+- Generation
+- Evaluation
+- Monitoring
+
+Do not introduce responsibilities that belong to another module.
+
+---
+
+# Implementation Guidelines
+
 - Keep modules focused on a single responsibility.
-- Prefer composition over unnecessary abstractions.
-- Keep implementations simple until complexity is justified.
-
-## Implementation Philosophy
-
-- Build the simplest solution that satisfies the current requirements.
-- Avoid speculative abstractions.
-- Do not introduce interfaces, factories, or strategy patterns until there are multiple implementations.
 - Keep public APIs small and explicit.
-- Favor readability over cleverness.
+- Prefer private helper functions over unnecessary files.
+- Prefer composition over inheritance.
+- Avoid interfaces, factories, strategy patterns, or generic abstractions until there are multiple implementations.
+- Build working software before optimizing.
 
-## Project Scope
+---
 
-This is a backend-first showcase project for research paper RAG.
+# Technology Decisions
 
-The objective is clean engineering and modular design—not feature completeness.
+Technology choices are made when their module is implemented.
 
-When in doubt, choose the simpler implementation.
+Do not assume:
 
-## Technology Decisions
+- embedding models
+- vector databases
+- retrieval algorithms
+- rerankers
+- LLM providers
 
-Technology choices are made module-by-module.
+unless they have already been selected.
 
-Do not assume specific databases, embedding models, retrieval algorithms, or LLM providers unless they have already been selected.
+The architecture should remain valid regardless of technology.
+
+---
+
+# Coding Style
+
+- Write readable code.
+- Prefer clarity over cleverness.
+- Keep functions reasonably small.
+- Raise clear exceptions.
+- Preserve deterministic behavior whenever possible.
+
+---
+
+# Testing
+
+Every completed module should include basic verification before moving to the next module.
+
+Prefer simple, focused tests over excessive test scaffolding.
+
+---
+
+# Documentation
+
+Do not create additional design documents unless explicitly requested.
+
+The repository should primarily grow through code.
+
+Keep documentation concise.
