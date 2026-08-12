@@ -1,3 +1,4 @@
+from dotenv import load_dotenv
 import os
 
 import cohere
@@ -8,6 +9,7 @@ from .models import IndexedChunk
 
 _EMBEDDING_MODEL = "embed-english-v3.0"
 
+load_dotenv()
 
 def index(chunks: list[DocumentChunk]) -> list[IndexedChunk]:
     """Generate searchable embeddings for ingestion chunks."""
