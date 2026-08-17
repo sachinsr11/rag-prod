@@ -44,17 +44,23 @@ architecture document.
 
 ## Current Status
 
-The repository is in an early implementation stage. The ingestion module is the
-first concrete module and currently supports:
+The indexing path is under construction. Ingestion, Indexing, and Storage are
+implemented and tested; work has not started on the query path.
 
-- reading PDF bytes with `pypdf`
-- extracting text page by page
-- normalizing whitespace and control characters
-- chunking extracted text into well-formed, page-aware document chunks
-- assigning deterministic document and chunk identifiers
-- validating ingestion output
+Implemented modules:
 
-Other architectural modules are intentionally not assumed yet.
+- **Ingestion** — reads PDF bytes with `pypdf`, extracts text page by page,
+  normalizes whitespace and control characters, chunks text into well-formed,
+  page-aware document chunks, and assigns deterministic document and chunk
+  identifiers.
+- **Indexing** — turns ingestion chunks into searchable form by computing dense
+  embeddings with Cohere's `embed-english-v3.0` model.
+- **Storage** — persists indexed chunks in a Qdrant vector store and retrieves
+  the most similar chunks for a query embedding.
+
+Not yet implemented: Retrieval, Generation, Evaluation, and Monitoring.
+Embedding, vector storage, and PDF parsing are the first concrete technology
+choices; the remaining modules do not assume anything about future choices.
 
 ## Repository Layout
 
@@ -67,7 +73,14 @@ Other architectural modules are intentionally not assumed yet.
 |   |-- models.py
 |   |-- pdf_reader.py
 |   `-- service.py
+|-- indexing/
+|   |-- models.py
+|   `-- service.py
+|-- storage/
+|   `-- service.py
 |-- tests/
+|   |-- test_indexing.py
+|   `-- test_storage.py
 |-- requirements.txt
 `-- README.md
 ```
@@ -82,23 +95,39 @@ python -m venv venv
 pip install -r requirements.txt
 ```
 
+## Configuration
+
+The implemented modules read their configuration from environment variables.
+Copy a `.env` file or set them in the shell before running the pipeline:
+
+| Variable        | Required by | Purpose                          |
+|-----------------|-------------|----------------------------------|
+| `COHERE_API_KEY`| Indexing    | Embedding generation API key     |
+| `QDRANT_URL`    | Storage     | Qdrant server URL                |
+| `QDRANT_API_KEY`| Storage     | Qdrant API key                   |
+
 ## Usage
 
-The current public ingestion entry point accepts PDF bytes and returns an
-`IngestionResult` containing document metadata and chunks:
+The public entry points for the implemented path are `ingest`, `index`, `add`,
+and `search`:
 
 ```python
 from ingestion.service import ingest
+from indexing.service import index
+from storage.service import add, search
 
 with open("paper.pdf", "rb") as file:
     result = ingest(file.read())
 
-print(result.document_id)
-print(result.page_count)
-print(len(result.chunks))
+indexed = index(result.chunks)
+add(indexed)
+
+# Querying requires a query embedding produced for a search context
+top_matches = search(query_embedding, top_k=5)
 ```
 
-Each chunk includes:
+`ingest` returns an `IngestionResult` containing document metadata and chunks;
+each chunk includes:
 
 - `document_id`
 - `chunk_id`
@@ -106,6 +135,10 @@ Each chunk includes:
 - `start_page`
 - `end_page`
 - `metadata`
+
+`index` returns `IndexedChunk` objects that add an `embedding` to each chunk.
+`add` persists them upserting by `chunk_id`; `search` returns the stored chunks
+most similar to the supplied query embedding.
 
 ## Development Principles
 
