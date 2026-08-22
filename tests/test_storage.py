@@ -82,11 +82,11 @@ def client(monkeypatch):
 def test_add_ensures_collection_and_stores_chunks(client):
     chunks = [_chunk(), _chunk(chunk_id="chunk-2", text="Another passage.")]
 
-    service.add(chunks)
+    service.store(chunks)
 
-    assert "research_chunks" in client.collections
+    assert "research_papers" in client.collections
     collection, vectors_config = client.create_calls[0]
-    assert collection == "research_chunks"
+    assert collection == "research_papers"
     assert isinstance(vectors_config, VectorParams)
     assert vectors_config.size == _EMBEDDING_SIZE
     assert vectors_config.distance == Distance.COSINE
@@ -105,10 +105,10 @@ def test_add_ensures_collection_and_stores_chunks(client):
 
 
 def test_add_upserts_by_stable_chunk_id(client):
-    service.add([_chunk(text="First version.")])
+    service.store([_chunk(text="First version.")])
 
     updated = _chunk(text="Second version.", embedding=[0.9] * _EMBEDDING_SIZE)
-    service.add([updated])
+    service.store([updated])
 
     assert len(client.points) == 1
     assert client.points["chunk-1"].payload["text"] == "Second version."
@@ -116,20 +116,20 @@ def test_add_upserts_by_stable_chunk_id(client):
 
 
 def test_add_does_not_recreate_existing_collection(client):
-    client.collections.add("research_chunks")
+    client.collections.add("research_papers")
 
-    service.add([_chunk()])
+    service.store([_chunk()])
 
     assert client.create_calls == []
 
 
 def test_search_returns_matching_chunks_with_default_top_k(client):
-    service.add([_chunk(), _chunk(chunk_id="chunk-2"), _chunk(chunk_id="chunk-3")])
+    service.store([_chunk(), _chunk(chunk_id="chunk-2"), _chunk(chunk_id="chunk-3")])
 
     results = service.search(_vector())
 
     collection, query, limit, with_payload, with_vectors = client.query_calls[0]
-    assert collection == "research_chunks"
+    assert collection == "research_papers"
     assert query == _vector()
     assert limit == 5
     assert with_payload is True
@@ -138,7 +138,7 @@ def test_search_returns_matching_chunks_with_default_top_k(client):
 
 
 def test_search_respects_top_k(client):
-    service.add([_chunk(), _chunk(chunk_id="chunk-2"), _chunk(chunk_id="chunk-3")])
+    service.store([_chunk(), _chunk(chunk_id="chunk-2"), _chunk(chunk_id="chunk-3")])
 
     results = service.search(_vector(), top_k=2)
 
@@ -148,7 +148,7 @@ def test_search_respects_top_k(client):
 
 def test_search_reconstructs_indexed_chunk_source_fields(client):
     chunk = _chunk()
-    service.add([chunk])
+    service.store([chunk])
 
     result = service.search(_vector())[0]
 
@@ -164,22 +164,22 @@ def test_search_reconstructs_indexed_chunk_source_fields(client):
 
 def test_add_rejects_empty_and_invalid_input():
     with pytest.raises(ValueError, match="must not be empty"):
-        service.add([])
+        service.store([])
 
     with pytest.raises(TypeError, match="IndexedChunk"):
-        service.add(["not a chunk"])
+        service.store(["not a chunk"])
 
     with pytest.raises(ValueError, match="chunk_id"):
-        service.add([_chunk(chunk_id="")])
+        service.store([_chunk(chunk_id="")])
 
     with pytest.raises(ValueError, match="text"):
-        service.add([_chunk(text="   ")])
+        service.store([_chunk(text="   ")])
 
     with pytest.raises(ValueError, match="page range"):
-        service.add([_chunk(start_page=0)])
+        service.store([_chunk(start_page=0)])
 
     with pytest.raises(ValueError, match="size 1024"):
-        service.add([_chunk(embedding=[0.1, 0.2])])
+        service.store([_chunk(embedding=[0.1, 0.2])])
 
 
 def test_search_rejects_invalid_input():
@@ -197,11 +197,11 @@ def test_search_rejects_invalid_input():
             service.search(_vector(), top_k=top_k)
 
 
-def test_add_wraps_provider_errors_and_returns_no_partial_results(client):
+def test_store_wraps_provider_errors_and_returns_no_partial_results(client):
     client.upsert_error = RuntimeError("connection lost")
 
-    with pytest.raises(service.StorageError, match="add"):
-        service.add([_chunk()])
+    with pytest.raises(service.StorageError, match="store"):
+        service.store([_chunk()])
 
     assert client.points == {}
 

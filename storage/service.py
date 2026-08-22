@@ -8,7 +8,7 @@ from qdrant_client.models import Distance, PointStruct, VectorParams
 from indexing.models import IndexedChunk
 
 _EMBEDDING_SIZE = 1024
-_COLLECTION_NAME = "research_chunks"
+_COLLECTION_NAME = "research_papers"
 
 load_dotenv()
 
@@ -17,7 +17,7 @@ class StorageError(Exception):
     """Raised when a storage operation fails."""
 
 
-def add(chunks: list[IndexedChunk]) -> None:
+def store(chunks: list[IndexedChunk]) -> None:
     """Persist indexed chunks, upserting by chunk_id."""
     _validate_chunks(chunks)
     client = _client()
@@ -42,7 +42,7 @@ def add(chunks: list[IndexedChunk]) -> None:
             ],
         )
     except Exception as error:
-        raise StorageError("failed to add chunks") from error
+        raise StorageError("failed to store chunks") from error
 
 
 def search(query_embedding: list[float], top_k: int = 5) -> list[IndexedChunk]:

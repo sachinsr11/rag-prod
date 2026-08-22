@@ -108,19 +108,19 @@ Copy a `.env` file or set them in the shell before running the pipeline:
 
 ## Usage
 
-The public entry points for the implemented path are `ingest`, `index`, `add`,
+The public entry points for the implemented path are `ingest`, `index`, `store`,
 and `search`:
 
 ```python
 from ingestion.service import ingest
 from indexing.service import index
-from storage.service import add, search
+from storage.service import store, search
 
 with open("paper.pdf", "rb") as file:
     result = ingest(file.read())
 
 indexed = index(result.chunks)
-add(indexed)
+store(indexed)
 
 # Querying requires a query embedding produced for a search context
 top_matches = search(query_embedding, top_k=5)
@@ -137,7 +137,7 @@ each chunk includes:
 - `metadata`
 
 `index` returns `IndexedChunk` objects that add an `embedding` to each chunk.
-`add` persists them upserting by `chunk_id`; `search` returns the stored chunks
+`store` persists them upserting by `chunk_id`; `search` returns the stored chunks
 most similar to the supplied query embedding.
 
 ## Development Principles
