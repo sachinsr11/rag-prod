@@ -5,7 +5,6 @@ from collections.abc import Iterable
 from .models import DocumentChunk, IngestionResult
 from .pdf_reader import read_pages
 
-
 _MAX_WORDS_PER_CHUNK = 1200
 
 

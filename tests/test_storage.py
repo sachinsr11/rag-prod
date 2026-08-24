@@ -1,7 +1,7 @@
-from types import SimpleNamespace
+import json
+import uuid
 
 import pytest
-from qdrant_client.models import Distance, VectorParams
 
 from indexing.models import IndexedChunk
 from storage import service
@@ -33,43 +33,80 @@ def _vector() -> list[float]:
 
 
 class FakeQdrantClient:
+    """In-memory stand-in for the Qdrant REST transport.
+
+    Mimics the subset of the Qdrant HTTP API that storage.service uses,
+    recording calls and returning JSON-shaped responses without a network.
+    """
+
     def __init__(self):
-        self.collections = set()
+        self.known_collections: list[str] = []
         self.create_calls = []
-        self.points: dict[str, object] = {}
+        self.points: dict[str, dict] = {}
         self.query_calls = []
+        self.get_collections_error = None
         self.upsert_error = None
         self.query_error = None
 
-    def collection_exists(self, collection_name):
-        return collection_name in self.collections
+    def request(self, method: str, path: str, body=None):
+        route = path.split("?")[0]
+        if method == "GET" and route == "/collections":
+            return self._get_collections()
+        if method == "PUT" and route == "/collections/research_papers":
+            return self._create_collection(body)
+        if method == "PUT" and route == "/collections/research_papers/points":
+            return self._upsert(body)
+        if method == "POST" and route == "/collections/research_papers/points/query":
+            return self._query(body)
+        raise AssertionError(f"unexpected request: {method} {path}")
 
-    def create_collection(self, collection_name, vectors_config):
-        self.collections.add(collection_name)
-        self.create_calls.append((collection_name, vectors_config))
+    def _get_collections(self):
+        if self.get_collections_error:
+            raise self.get_collections_error
+        return {
+            "result": {
+                "collections": [
+                    {"name": name} for name in self.known_collections
+                ]
+            }
+        }
 
-    def upsert(self, collection_name, points):
+    def _create_collection(self, body):
+        self.known_collections.append("research_papers")
+        self.create_calls.append(("research_papers", body["vectors"]))
+
+    def _upsert(self, body):
         if self.upsert_error:
             raise self.upsert_error
-        for point in points:
-            self.points[point.id] = point
+        for point in body["points"]:
+            self.points[point["id"]] = point
 
-    def query_points(self, collection_name, query, limit, with_payload, with_vectors):
+    def _query(self, body):
         if self.query_error:
             raise self.query_error
-        self.query_calls.append((collection_name, query, limit, with_payload, with_vectors))
-        stored = list(self.points.values())
-        return SimpleNamespace(
-            points=[
-                SimpleNamespace(
-                    id=point.id,
-                    score=0.9,
-                    payload=point.payload,
-                    vector=point.vector,
-                )
-                for point in stored[:limit]
-            ]
+        self.query_calls.append(
+            (
+                "research_papers",
+                body["query"],
+                body["limit"],
+                body["with_payload"],
+                body["with_vector"],
+            )
         )
+        stored = list(self.points.values())
+        return {
+            "result": {
+                "points": [
+                    {
+                        "id": point["id"],
+                        "score": 0.9,
+                        "payload": point["payload"],
+                        "vector": point["vector"],
+                    }
+                    for point in stored[: body["limit"]]
+                ]
+            }
+        }
 
 
 @pytest.fixture
@@ -79,22 +116,40 @@ def client(monkeypatch):
     return fake
 
 
-def test_add_ensures_collection_and_stores_chunks(client):
+def test_setup_collection_creates_missing_collection(client):
+    service.setup_collection()
+
+    assert len(client.create_calls) == 1
+    collection, vectors_config = client.create_calls[0]
+    assert collection == "research_papers"
+    assert vectors_config == {"size": _EMBEDDING_SIZE, "distance": "Cosine"}
+
+
+def test_setup_collection_skips_existing_collection(client):
+    client.known_collections.append("research_papers")
+
+    service.setup_collection()
+
+    assert client.create_calls == []
+
+
+def test_setup_collection_wraps_provider_errors(client):
+    client.get_collections_error = RuntimeError("connection lost")
+
+    with pytest.raises(service.StorageError, match="set up"):
+        service.setup_collection()
+
+
+def test_store_stores_chunks_without_managing_collections(client):
     chunks = [_chunk(), _chunk(chunk_id="chunk-2", text="Another passage.")]
 
     service.store(chunks)
 
-    assert "research_papers" in client.collections
-    collection, vectors_config = client.create_calls[0]
-    assert collection == "research_papers"
-    assert isinstance(vectors_config, VectorParams)
-    assert vectors_config.size == _EMBEDDING_SIZE
-    assert vectors_config.distance == Distance.COSINE
-
     stored = client.points
-    assert set(stored) == {"chunk-1", "chunk-2"}
-    assert stored["chunk-1"].vector == chunks[0].embedding
-    assert stored["chunk-1"].payload == {
+    by_chunk_id = {point["payload"]["chunk_id"]: point for point in stored.values()}
+    assert set(by_chunk_id) == {"chunk-1", "chunk-2"}
+    assert by_chunk_id["chunk-1"]["vector"] == chunks[0].embedding
+    assert by_chunk_id["chunk-1"]["payload"] == {
         "document_id": "document-1",
         "chunk_id": "chunk-1",
         "text": "A research passage.",
@@ -102,25 +157,51 @@ def test_add_ensures_collection_and_stores_chunks(client):
         "end_page": 2,
         "metadata": {"source_type": "pdf"},
     }
+    assert client.create_calls == []
 
 
-def test_add_upserts_by_stable_chunk_id(client):
+def test_store_upserts_by_stable_chunk_id(client):
     service.store([_chunk(text="First version.")])
 
     updated = _chunk(text="Second version.", embedding=[0.9] * _EMBEDDING_SIZE)
     service.store([updated])
 
     assert len(client.points) == 1
-    assert client.points["chunk-1"].payload["text"] == "Second version."
-    assert client.points["chunk-1"].vector == [0.9] * _EMBEDDING_SIZE
+    point = next(iter(client.points.values()))
+    assert point["payload"]["chunk_id"] == "chunk-1"
+    assert point["payload"]["text"] == "Second version."
+    assert point["vector"] == [0.9] * _EMBEDDING_SIZE
 
 
-def test_add_does_not_recreate_existing_collection(client):
-    client.collections.add("research_papers")
+def test_store_derives_stable_point_ids_from_chunk_ids(client):
+    service.store([_chunk()])
+    first_id = next(iter(client.points))
 
     service.store([_chunk()])
 
-    assert client.create_calls == []
+    assert list(client.points) == [first_id]
+    assert uuid.UUID(first_id).version == 5
+
+
+def test_store_maps_different_chunk_ids_to_different_point_ids(client):
+    service.store([_chunk(), _chunk(chunk_id="chunk-2")])
+
+    assert len(client.points) == 2
+    assert len(set(client.points)) == 2
+
+
+def test_store_preserves_original_chunk_id_in_payload(client):
+    service.store([_chunk(chunk_id="chunk-1")])
+
+    point = next(iter(client.points.values()))
+    assert point["payload"]["chunk_id"] == "chunk-1"
+
+
+def test_store_uses_derived_uuid_as_point_id(client):
+    service.store([_chunk(chunk_id="chunk-1")])
+
+    expected = str(uuid.uuid5(uuid.NAMESPACE_URL, "chunk-1"))
+    assert list(client.points) == [expected]
 
 
 def test_search_returns_matching_chunks_with_default_top_k(client):
@@ -162,7 +243,7 @@ def test_search_reconstructs_indexed_chunk_source_fields(client):
     assert result.embedding == chunk.embedding
 
 
-def test_add_rejects_empty_and_invalid_input():
+def test_store_rejects_empty_and_invalid_input():
     with pytest.raises(ValueError, match="must not be empty"):
         service.store([])
 
@@ -214,8 +295,115 @@ def test_search_wraps_provider_errors(client):
 
 
 def test_client_requires_configuration(monkeypatch):
+    monkeypatch.setattr(service, "_client_instance", None)
     monkeypatch.delenv("QDRANT_URL", raising=False)
     monkeypatch.delenv("QDRANT_API_KEY", raising=False)
 
     with pytest.raises(service.StorageError, match="QDRANT_URL"):
         service._client()
+
+
+def test_client_is_created_once_and_reused(monkeypatch):
+    created = []
+
+    def fake_qdrant_http(url, api_key):
+        created.append({"url": url, "api_key": api_key})
+        return object()
+
+    monkeypatch.setattr(service, "_client_instance", None)
+    monkeypatch.setenv("QDRANT_URL", "https://example.qdrant.io:6333")
+    monkeypatch.setenv("QDRANT_API_KEY", "test-key")
+    monkeypatch.setattr(service, "_QdrantHttp", fake_qdrant_http)
+
+    first = service._client()
+    second = service._client()
+
+    assert first is second
+    assert len(created) == 1
+    assert created[0] == {
+        "url": "https://example.qdrant.io:6333",
+        "api_key": "test-key",
+    }
+
+
+def test_http_request_builds_request_and_parses_json(monkeypatch):
+    calls = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return b'{"result": true}'
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req)
+        return FakeResponse()
+
+    monkeypatch.setattr(service.urllib_request, "urlopen", fake_urlopen)
+
+    transport = service._QdrantHttp(
+        url="https://example.qdrant.io:6333/", api_key="test-key"
+    )
+    result = transport.request("PUT", "/collections/c/points", body={"points": []})
+
+    assert result == {"result": True}
+    assert len(calls) == 1
+    req = calls[0]
+    assert req.get_method() == "PUT"
+    assert req.full_url == "https://example.qdrant.io:6333/collections/c/points"
+    assert req.get_header("Api-key") == "test-key"
+    assert req.get_header("Content-type") == "application/json"
+    assert json.loads(req.data) == {"points": []}
+
+
+def test_http_request_retries_connection_reset(monkeypatch):
+    attempts = {"count": 0}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return b"{}"
+
+    def fake_urlopen(req, timeout=None):
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise service.urllib_error.URLError(
+                ConnectionResetError(10054, "connection reset")
+            )
+        return FakeResponse()
+
+    monkeypatch.setattr(service.urllib_request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(service.time, "sleep", lambda seconds: None)
+
+    transport = service._QdrantHttp(url="https://example.qdrant.io:6333", api_key="key")
+    result = transport.request("GET", "/collections")
+
+    assert result == {}
+    assert attempts["count"] == 3
+
+
+def test_http_request_does_not_retry_http_errors(monkeypatch):
+    attempts = {"count": 0}
+
+    def fake_urlopen(req, timeout=None):
+        attempts["count"] += 1
+        raise service.urllib_error.HTTPError(req.full_url, 400, "Bad Request", None, None)
+
+    monkeypatch.setattr(service.urllib_request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(service.time, "sleep", lambda seconds: None)
+
+    transport = service._QdrantHttp(url="https://example.qdrant.io:6333", api_key="key")
+
+    with pytest.raises(service.urllib_error.HTTPError):
+        transport.request("GET", "/collections")
+
+    assert attempts["count"] == 1

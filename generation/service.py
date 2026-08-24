@@ -66,7 +66,7 @@ def _call_model(prompt: str) -> str:
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
 
-    model = os.environ.get("GEMINI_MODEL", _DEFAULT_MODEL)
+    model = os.environ.get("GEMINI_MODEL") or _DEFAULT_MODEL
     client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
         model=model,

@@ -1,7 +1,7 @@
-from dotenv import load_dotenv
 import os
 
 import cohere
+from dotenv import load_dotenv
 
 from ingestion.models import DocumentChunk
 
